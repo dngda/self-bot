@@ -214,7 +214,7 @@ const createSocket = async (
     version: Awaited<ReturnType<typeof fetchLatestWaWebVersion>>
 ): Promise<WASocket> => {
     const sock = makeWASocket({
-        browser: Browsers.macOS('Chrome'),
+        browser: Browsers.baileys('Sero'),
         version: version.version,
         logger,
         auth: {
