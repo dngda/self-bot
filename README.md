@@ -111,6 +111,9 @@ or use `ts-node` without compile to `.js`
 
 After running it you need to scan the QR
 
+On startup, the bot fetches the WhatsApp Web version. If that fails, it logs a
+warning and uses the version bundled with Baileys.
+
 ## Features
 
 - Text to sticker

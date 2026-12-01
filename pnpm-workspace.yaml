@@ -1,6 +1,7 @@
 allowBuilds:
   '@ffprobe-installer/darwin-arm64': true
   '@ffprobe-installer/linux-x64': true
+  '@parcel/watcher': set this to true or false
   baileys: true
   'baileys@git+https://github.com/whiskeysockets/baileys.git': true
   canvas: true

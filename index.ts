@@ -1,7 +1,7 @@
 import { Boom } from '@hapi/boom'
 import makeWASocket, {
     makeCacheableSignalKeyStore,
-    fetchLatestBaileysVersion,
+    fetchLatestWaWebVersion,
     useMultiFileAuthState,
     WASocket as _WASocket,
     ParticipantAction,
@@ -123,9 +123,11 @@ const handleConnectionUpdate =
         if (connection === 'close') {
             isStarting = false
 
-            const shouldReconnect =
-                (lastDisconnect?.error as Boom)?.output?.statusCode !==
-                DisconnectReason.loggedOut
+            const statusCode = (lastDisconnect?.error as Boom | undefined)
+                ?.output?.statusCode
+            console.error('Disconnect status code:', statusCode ?? 'unknown')
+
+            const shouldReconnect = statusCode !== DisconnectReason.loggedOut
 
             if (shouldReconnect) {
                 lastDisconnectReason =
@@ -209,10 +211,10 @@ const handleGroupParticipantsUpdate =
  */
 const createSocket = async (
     state: Awaited<ReturnType<typeof useMultiFileAuthState>>['state'],
-    version: Awaited<ReturnType<typeof fetchLatestBaileysVersion>>
+    version: Awaited<ReturnType<typeof fetchLatestWaWebVersion>>
 ): Promise<WASocket> => {
     const sock = makeWASocket({
-        browser: Browsers.baileys('SERO SELFBOT'),
+        browser: Browsers.macOS('Chrome'),
         version: version.version,
         logger,
         auth: {
@@ -271,7 +273,13 @@ const startSock = async (): Promise<void> => {
         await initializeBrowser()
 
         const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR)
-        const versionInfo = await fetchLatestBaileysVersion()
+        const versionInfo = await fetchLatestWaWebVersion()
+        if (!versionInfo.isLatest) {
+            console.warn(
+                'Failed to fetch WhatsApp Web version; using bundled version:',
+                versionInfo.error
+            )
+        }
 
         displayBanner()
         console.log(
