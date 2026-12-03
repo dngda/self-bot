@@ -28,9 +28,24 @@ export type RemoveBgSize =
 
 export type RemoveBgFormat = 'auto' | 'png' | 'jpg' | 'webp'
 
+export type RemoveBgMode = 'ai' | 'flood'
+
+export type RemoveBgFillHoles = 'auto' | boolean
+
 export interface RemoveBgOptions {
     /** Accepted for drop-in compatibility with remove.bg; not required locally. */
     apiKey?: string
+    /** Removal mode: 'ai' (ONNX RMBG-1.4, default) or 'flood' (outer solid color flood-fill). */
+    mode?: RemoveBgMode
+    /**
+     * Fill enclosed transparent holes inside closed foreground outlines (e.g. white cartoon characters).
+     * - 'auto' (default): automatically fills when AI hollowed out an outlined illustration.
+     * - true: always keep enclosed interiors opaque, removing only outer background.
+     * - false: keep raw AI alpha mask as-is.
+     */
+    fillHoles?: RemoveBgFillHoles
+    /** Color distance tolerance (0-255) for 'flood' mode. Defaults to 32. */
+    tolerance?: number
     /** Output size cap similar to remove.bg API. Defaults to 'auto' (original size). */
     size?: RemoveBgSize
     /** Output image format. Defaults to 'auto' ('png'). */
@@ -252,6 +267,183 @@ function normalizeMaskToUint8(maskData: Float32Array): Uint8Array {
     return mask
 }
 
+function applyHoleFillIfNeeded(
+    mask: Uint8Array,
+    width: number,
+    height: number,
+    fillHoles: RemoveBgFillHoles = 'auto'
+): Uint8Array {
+    if (fillHoles === false) return mask
+
+    const fgThreshold = 48
+    const total = width * height
+    const visited = new Uint8Array(total)
+    const queue = new Int32Array(total)
+    let head = 0
+    let tail = 0
+
+    const enqueueIfBg = (idx: number) => {
+        if (!visited[idx] && mask[idx] < fgThreshold) {
+            visited[idx] = 1
+            queue[tail++] = idx
+        }
+    }
+
+    for (let x = 0; x < width; x++) {
+        enqueueIfBg(x)
+        enqueueIfBg((height - 1) * width + x)
+    }
+    for (let y = 1; y < height - 1; y++) {
+        enqueueIfBg(y * width)
+        enqueueIfBg(y * width + (width - 1))
+    }
+
+    while (head < tail) {
+        const idx = queue[head++]
+        const x = idx % width
+        const y = (idx - x) / width
+        if (x > 0) enqueueIfBg(idx - 1)
+        if (x + 1 < width) enqueueIfBg(idx + 1)
+        if (y > 0) enqueueIfBg(idx - width)
+        if (y + 1 < height) enqueueIfBg(idx + width)
+    }
+
+    let fgCount = 0
+    let holeCount = 0
+    for (let i = 0; i < total; i++) {
+        if (visited[i]) continue
+        if (mask[i] >= fgThreshold) fgCount++
+        else holeCount++
+    }
+
+    if (holeCount === 0) return mask
+
+    // In 'auto' mode, only fill enclosed holes when the AI hollowed out a
+    // line-art / flat-cartoon interior (large enclosed area relative to thin outline).
+    if (fillHoles === 'auto' && holeCount / Math.max(1, fgCount) < 0.3) {
+        return mask
+    }
+
+    const filled = new Uint8Array(mask)
+    for (let i = 0; i < total; i++) {
+        if (visited[i]) continue
+        if (filled[i] < fgThreshold) {
+            filled[i] = 255
+        } else if (filled[i] < 255) {
+            const x = i % width
+            const y = (i - x) / width
+            const touchesOuter =
+                (x > 0 && visited[i - 1]) ||
+                (x + 1 < width && visited[i + 1]) ||
+                (y > 0 && visited[i - width]) ||
+                (y + 1 < height && visited[i + width])
+            if (!touchesOuter) {
+                filled[i] = 255
+            }
+        }
+    }
+
+    return filled
+}
+
+function buildOuterFloodMask(
+    rgb: Buffer,
+    width: number,
+    height: number,
+    tolerance: number = 32
+): Buffer {
+    const borderIndices: number[] = []
+    for (let x = 0; x < width; x++) {
+        borderIndices.push(x)
+        borderIndices.push((height - 1) * width + x)
+    }
+    for (let y = 1; y < height - 1; y++) {
+        borderIndices.push(y * width)
+        borderIndices.push(y * width + (width - 1))
+    }
+
+    const rs = new Uint8Array(borderIndices.length)
+    const gs = new Uint8Array(borderIndices.length)
+    const bs = new Uint8Array(borderIndices.length)
+    for (let i = 0; i < borderIndices.length; i++) {
+        const o = borderIndices[i] * 3
+        rs[i] = rgb[o]
+        gs[i] = rgb[o + 1]
+        bs[i] = rgb[o + 2]
+    }
+    rs.sort()
+    gs.sort()
+    bs.sort()
+    const mid = Math.floor(borderIndices.length / 2)
+    const bgR = rs[mid]
+    const bgG = gs[mid]
+    const bgB = bs[mid]
+
+    const colorDist = (idx: number) => {
+        const o = idx * 3
+        const dr = rgb[o] - bgR
+        const dg = rgb[o + 1] - bgG
+        const db = rgb[o + 2] - bgB
+        return Math.sqrt(dr * dr + dg * dg + db * db)
+    }
+
+    const total = width * height
+    const visited = new Uint8Array(total)
+    const queue = new Int32Array(total)
+    let head = 0
+    let tail = 0
+
+    const enqueueIfMatch = (idx: number) => {
+        if (!visited[idx] && colorDist(idx) <= tolerance) {
+            visited[idx] = 1
+            queue[tail++] = idx
+        }
+    }
+
+    for (const idx of borderIndices) {
+        enqueueIfMatch(idx)
+    }
+
+    while (head < tail) {
+        const idx = queue[head++]
+        const x = idx % width
+        const y = (idx - x) / width
+        if (x > 0) enqueueIfMatch(idx - 1)
+        if (x + 1 < width) enqueueIfMatch(idx + 1)
+        if (y > 0) enqueueIfMatch(idx - width)
+        if (y + 1 < height) enqueueIfMatch(idx + width)
+    }
+
+    const feather = Math.max(12, Math.round(tolerance * 0.5))
+    const maxTol = tolerance + feather
+    const alpha = Buffer.alloc(total, 255)
+
+    for (let i = 0; i < total; i++) {
+        if (visited[i]) {
+            alpha[i] = 0
+            continue
+        }
+        const x = i % width
+        const y = (i - x) / width
+        const touchesBg =
+            (x > 0 && visited[i - 1]) ||
+            (x + 1 < width && visited[i + 1]) ||
+            (y > 0 && visited[i - width]) ||
+            (y + 1 < height && visited[i + width])
+        if (touchesBg) {
+            const dist = colorDist(i)
+            if (dist < maxTol) {
+                alpha[i] = Math.max(
+                    0,
+                    Math.min(255, Math.round(((dist - tolerance) / feather) * 255))
+                )
+            }
+        }
+    }
+
+    return alpha
+}
+
 async function formatOutput(
     rgbBuffer: Buffer,
     origWidth: number,
@@ -352,48 +544,65 @@ export async function removeBackgroundFromImageBuffer(
         .raw()
         .toBuffer({ resolveWithObject: true })
 
-    const resizedRgb = await sharp(origRgb, {
-        raw: {
-            width: origInfo.width,
-            height: origInfo.height,
-            channels: 3,
-        },
-    })
-        .resize(MODEL_INPUT_SIZE, MODEL_INPUT_SIZE, {
-            fit: 'fill',
-            kernel: sharp.kernel.lanczos3,
+    let resizedMask: Buffer
+
+    if (options.mode === 'flood') {
+        resizedMask = buildOuterFloodMask(
+            origRgb,
+            origInfo.width,
+            origInfo.height,
+            options.tolerance ?? 32
+        )
+    } else {
+        const resizedRgb = await sharp(origRgb, {
+            raw: {
+                width: origInfo.width,
+                height: origInfo.height,
+                channels: 3,
+            },
         })
-        .raw()
-        .toBuffer()
+            .resize(MODEL_INPUT_SIZE, MODEL_INPUT_SIZE, {
+                fit: 'fill',
+                kernel: sharp.kernel.lanczos3,
+            })
+            .raw()
+            .toBuffer()
 
-    const session = await getSession(modelPath, modelUrl)
-    const inputTensor = buildInputTensor(resizedRgb, MODEL_INPUT_SIZE)
-    const inputName = session.inputNames[0]
-    const outputName = session.outputNames[0]
+        const session = await getSession(modelPath, modelUrl)
+        const inputTensor = buildInputTensor(resizedRgb, MODEL_INPUT_SIZE)
+        const inputName = session.inputNames[0]
+        const outputName = session.outputNames[0]
 
-    const outputs = await session.run({ [inputName]: inputTensor })
-    resetIdleTimer()
+        const outputs = await session.run({ [inputName]: inputTensor })
+        resetIdleTimer()
 
-    const outputTensor = outputs[outputName]
-    const maskData = outputTensor.data as Float32Array
-    const maskHeight = outputTensor.dims[outputTensor.dims.length - 2]
-    const maskWidth = outputTensor.dims[outputTensor.dims.length - 1]
-    const maskUint8 = normalizeMaskToUint8(maskData)
+        const outputTensor = outputs[outputName]
+        const maskData = outputTensor.data as Float32Array
+        const maskHeight = outputTensor.dims[outputTensor.dims.length - 2]
+        const maskWidth = outputTensor.dims[outputTensor.dims.length - 1]
+        const rawMaskUint8 = normalizeMaskToUint8(maskData)
+        const maskUint8 = applyHoleFillIfNeeded(
+            rawMaskUint8,
+            maskWidth,
+            maskHeight,
+            options.fillHoles ?? 'auto'
+        )
 
-    const resizedMask = await sharp(
-        Buffer.from(
-            maskUint8.buffer,
-            maskUint8.byteOffset,
-            maskUint8.byteLength
-        ),
-        {
-            raw: { width: maskWidth, height: maskHeight, channels: 1 },
-        }
-    )
-        .resize(origInfo.width, origInfo.height, { fit: 'fill' })
-        .extractChannel(0)
-        .raw()
-        .toBuffer()
+        resizedMask = await sharp(
+            Buffer.from(
+                maskUint8.buffer,
+                maskUint8.byteOffset,
+                maskUint8.byteLength
+            ),
+            {
+                raw: { width: maskWidth, height: maskHeight, channels: 1 },
+            }
+        )
+            .resize(origInfo.width, origInfo.height, { fit: 'fill' })
+            .extractChannel(0)
+            .raw()
+            .toBuffer()
+    }
 
     const formatted = await formatOutput(
         origRgb,
