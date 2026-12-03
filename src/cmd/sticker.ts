@@ -118,7 +118,6 @@ const getStickerType = (arg: string): StickerTypes => {
 }
 
 const fetchMediaFromUrlIfNeeded = async (
-    ctx: MessageContext,
     isMedia: boolean,
     isQuoted: boolean,
     arg: string
@@ -149,7 +148,6 @@ const fetchMediaFromUrlIfNeeded = async (
         }
     }
 
-    ctx.reactWait()
     try {
         const url = urlMatch[0]
         const result = await fetchMediaFromUrl(url)
@@ -182,7 +180,6 @@ const downloadMediaIfNeeded = async (
         throw new Error('Media already fetched from URL')
     }
 
-    ctx.reactWait()
     const mediaData = isQuoted
         ? await ctx.downloadQuoted()
         : await ctx.download()
@@ -210,8 +207,8 @@ const stickerHandler: HandlerFunction = async (
     } = ctx
     let { isVideo, isImage } = ctx
 
+    ctx.reactWait();
     const urlResult = await fetchMediaFromUrlIfNeeded(
-        ctx,
         isMedia ?? false,
         isQuoted ?? false,
         arg
