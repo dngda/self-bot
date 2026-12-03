@@ -61,74 +61,121 @@
 ## Prerequisite
 
 - Star this repository 🌟
-- Minimum Node.js version `v14` as this project works well in `v16`
-- Need to install `ffmpeg` globally to be able use animated sticker converter
-- Need `Python 3.11+` (`python3 --version`) for the downloader command (`youtube-dl-exec` runs the bundled `yt-dlp`, which requires it). After upgrading Python, run `pnpm rebuild youtube-dl-exec` to refresh `yt-dlp`
+- **Node.js `v20+`** (recommended `v22+`) and **`pnpm`**
+- **`ffmpeg`** installed globally (required for animated stickers, video splitting, audio conversion, and voice notes)
+- **Playwright Chromium** (`pnpm exec playwright install chromium`) for browser-based search screenshots
+- **`Python 3.11+`** (`python3 --version`) for the video downloader (`youtube-dl-exec` runs the bundled `yt-dlp`, which requires it). After upgrading Python, run `pnpm rebuild youtube-dl-exec` to refresh `yt-dlp`
 
 ### How to
 
-Clone this project or download zip
+Clone this project or download zip:
 
 ```bash
-> git clone https://github.com/dngda/self-bot
-> cd self-bot
+git clone https://github.com/dngda/self-bot
+cd self-bot
 ```
 
-Install the dependencies:
+Install the dependencies and Chromium browser binary:
 
 ```bash
-> npm install ts-node typescript -g
-> npm install
+pnpm install
+pnpm exec playwright install chromium
 ```
 
-Setup your `.env` files
+Setup your `.env` file:
 
 ```bash
-> cp .env.sample .env
+cp .env.sample .env
 ```
 
-or copy paste `.env.sample` and rename to `.env`
-and fill it with your related data!
+Fill `.env` with your configuration:
 
-- set `EXPOSED_API_KEY` for the exposed HTTP endpoint auth
-- get ocr.space apikey - [here](https://ocr.space/ocrapi)
+| Variable | Required | Description |
+| --- | --- | --- |
+| `OWNER_JID` / `OWNER_LID` | Yes | Owner WhatsApp JID (`628xxx@s.whatsapp.net`) and LID (`xxx@lid`) |
+| `PREFIX` | Yes | Command prefix or regex character class (default `[.!:>]`) |
+| `PACKNAME` / `AUTHOR` | Yes | Default WhatsApp sticker pack name and author |
+| `DEBUG_RAW` | No | Set `true` to log raw incoming messages |
+| `EXPOSED_API_KEY` | For HTTP API | Bearer / `x-api-key` secret for the exposed Hono API (`http://localhost:3333/send`) |
+| `OCR_API_KEY` | For `ocr` | API key from [ocr.space](https://ocr.space/ocrapi) |
+| `IMGBB_API_KEY` | For `quotly` media | API key from [imgbb](https://api.imgbb.com/) for uploading quoted images/stickers |
+| `GENIUS_API_KEY` | For `lyrics` | API key from [Genius](https://genius.com/api-clients) |
+| `QUOTLY_SERVER` | No | Custom Quotly server URL (defaults to `http://localhost:4888`) |
+| `EXT_SCRIPT_PATH` | No | Directory containing external `.php` scripts for `exec` / `run` |
+| `REMOVEBG_MODEL_PATH` | No | Custom local path for the ONNX model (default `data/models/rmbg-1.4-quantized.onnx`) |
+| `REMOVEBG_MODEL_URL` | No | Custom download URL for the ONNX model |
+| `REMOVEBG_IDLE_TIMEOUT_MS` | No | Unload ONNX session after idle ms to save RAM (default `300000`, `0` to keep loaded) |
+
+> **Note on Background Removal (`-nobg`)**: Background removal runs **100% locally** via `onnxruntime-node` using [`briaai/RMBG-1.4`](https://huggingface.co/briaai/RMBG-1.4) (no API key needed). On first use, the quantized model (~44 MB) is automatically downloaded and cached in `data/models/rmbg-1.4-quantized.onnx`.
 
 ### Usage
 
-Run the WhatsApp Bot
+Run directly with `tsx` (without compiling):
 
 ```bash
-> tsc
-> node build
+pnpm start
 ```
 
-or use `ts-node` without compile to `.js`
+Development mode (auto-reload with `nodemon` + `tsx`):
 
 ```bash
-> npm start
+pnpm dev
 ```
 
-After running it you need to scan the QR
+Or compile TypeScript to `build/` and run with Node / PM2:
 
-On startup, the bot fetches the WhatsApp Web version. If that fails, it logs a
-warning and uses the version bundled with Baileys.
+```bash
+pnpm build
+node build/index.js
+# or with PM2:
+pm2 start ecosystem.config.js
+```
+
+After running it, scan the QR code shown in the terminal to link your WhatsApp account.
+
+On startup, the bot fetches the latest WhatsApp Web version (falling back to the version bundled with Baileys if the fetch fails), initializes Playwright, restores scheduled reminders, and starts the exposed HTTP API on port `3333`.
+
+### Exposed HTTP API
+
+An authenticated [Hono](https://hono.dev/) server runs on `http://localhost:3333` for sending WhatsApp messages programmatically (authenticate with `Authorization: Bearer <EXPOSED_API_KEY>` or `x-api-key: <EXPOSED_API_KEY>`):
+
+- `GET /send` — inspect payload schema
+- `POST /send` — send a message with `{ "jid": "628xxx@s.whatsapp.net", "content": { "text": "Hello" }, "options": {} }`
 
 ## Features
 
-- Text to sticker
-- Search Pinterest image
-- Sticker Creator using [WA-Sticker-Formatter](https://github.com/AlenVelocity/wa-sticker-formatter)
-- Note database with sqlite [Sequelize](https://sequelize.org/)
-- Add caption to image with [memegen](https://api.memegen.link) and make sticker of it
-- Browser related such as screenshot web or search ddg/ggl
-- Social media video downloader using ssyoutube.com
-- Split long video to 30s for WA Status
-- Jadwal sholat kabupaten based
-- Anti-delete msg/status
-- Quran + audio per-ayah
-- Get one-view media
-- Sticker commands
-- Video to mp3
+### Sticker & Image
+- **Sticker Creator** (`sticker` / `s`) using [WA-Sticker-Formatter](https://github.com/AlenVelocity/wa-sticker-formatter) — supports images, videos (auto-compressed ≤ 1 MB), APNG, media URLs, rounded (`-r`), cropped (`-c`), custom `packname|author`, and **local AI background removal** (`-nobg`) powered by `onnxruntime-node` (`briaai/RMBG-1.4`, with automatic hole-filling for outlined white cartoons/stickers)
+- **Auto-Sticker** per chat (`con autosticker this`) and **Sticker Commands** (`scmd` / `dscmd`)
+- **Text to Sticker** (`make` / `makec`), **Emoji Kitchen** (`combine` / `c`), **Quotly** message bubble stickers (`quotly` / `qc` / `qcf`), and **Sticker to Image/Video** (`toimg` / `tomedia`)
+- **Meme Caption** rendered locally with `canvas` (`memefy` / `sm`)
+- **Image Tools** — flip/flop (`flip` / `flop`), AI HD upscale & enhance (`hd`), and watermark removal (`removewm` / `rwm` / `rwmhd`)
+
+### Media & Downloader
+- **Social Media Video Downloader** (`vdl` / `v`) powered by `yt-dlp` (`youtube-dl-exec`) — supports TikTok, Instagram/Reels, Twitter/X, and YouTube
+- **Pinterest Search** (`pint` / `pin`) for images and videos
+- **Video to MP3** (`tomp3` / `mp3`) and **Split Video** into 30s clips for WA Status (`vsplit` / `split`)
+- **OCR** image-to-text (`ocr` / `itt`)
+- **View-Once Media** recovery (`onev` / `1v`, or auto-forward via `con oneview`)
+
+### Tools & Productivity
+- **Notes Database** backed by SQLite + [Sequelize](https://sequelize.org/) (`notes` / `addnote` / `editnote` / `delnote`)
+- **Scheduled Reminders** using cron jobs (`reminders` / `remind` / `updatereminder` / `delreminder` / `delallreminders`)
+- **Interactive Checklist & Sorter** (`list` / `cl`, `sort`)
+- **Google Text-to-Speech** voice notes (`say` / `tts`)
+- **Inline Math Calculator** (`=<expression>` via `mathjs`)
+
+### Browser & Islam
+- **Web Search Screenshots** via Playwright (`ddg` / `q` for DuckDuckGo, `gsrc` / `g` for Google)
+- **Song Lyrics Search** via Genius (`lyrics` / `ly`)
+- **Jadwal Sholat** by Indonesian city/regency (`jsholat` / `jsh`)
+- **Al-Qur'an** reader with per-ayah voice note recitation (`surah` / `quran` / `recite`)
+
+### General, Random & Owner
+- **Group Hide-Tag** (`tag` / `all`), **Random Reddit Meme** (`meme` / `reddit`), **Dice Roll** (`roll` / `r`), and **Random List Picker** (`pick`)
+- **Anti-Delete Messages & Statuses** (`con norevoke`, `con norevoke_status`) + **Contact Status Viewer/Downloader** (`gls` / `gs`)
+- **Access & Prefix Management** — self/public mode (`con public`), per-chat `allow`/`deny`/`disb`/`ensb`, dynamic `setprefix`/`resetprefix`/`cekprefix`, and quote-repeat (`-r`)
+- **Owner Utilities** — JS/JSON eval (`eval` / `return`), message JSON dump (`dump`), browser context refresh (`rbrowser`), external PHP script runner (`exec` / `run`), startup `#script_*` notes, and the **Exposed HTTP API** (`/send`)
 
 💡 Leave any feature ideas out in this [discussion](https://github.com/dngda/self-bot/discussions) 🙏
 
@@ -136,3 +183,5 @@ warning and uses the version bundled with Baileys.
 
 - [`Baileys`](https://github.com/WhiskeySockets/Baileys)
 - [`WA-Sticker-Formatter`](https://github.com/AlenVelocity/wa-sticker-formatter)
+- [`ONNX Runtime`](https://onnxruntime.ai/) & [`briaai/RMBG-1.4`](https://huggingface.co/briaai/RMBG-1.4)
+- [`Playwright`](https://playwright.dev/) & [`Hono`](https://hono.dev/)
