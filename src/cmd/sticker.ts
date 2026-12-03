@@ -260,8 +260,9 @@ const stickerHandler: HandlerFunction = async (
             type: Stype,
             quality: 100,
         })
+        const stickerBuffer = await sticker.toBuffer()
         ctx.reactSuccess()
-        return replySticker(await sticker.toBuffer())
+        return replySticker(stickerBuffer)
     }
 
     if (isVideo || isQuotedVideo) {

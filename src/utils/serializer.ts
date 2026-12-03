@@ -143,16 +143,16 @@ export const serializeMessage = async (
             ?.caption
     ctx.isQuotedImage =
         ctx.quotedMsg?.imageMessage != null ||
-        ctx.quotedMsg?.documentMessage?.mimetype?.includes('image') != null ||
+        ctx.quotedMsg?.documentMessage?.mimetype?.includes('image') === true ||
         ctx.quotedMsg?.documentWithCaptionMessage?.message?.documentMessage?.mimetype?.includes(
             'image'
-        ) != null
+        ) === true
     ctx.isQuotedVideo =
         ctx.quotedMsg?.videoMessage != null ||
-        ctx.quotedMsg?.documentMessage?.mimetype?.includes('video') != null ||
+        ctx.quotedMsg?.documentMessage?.mimetype?.includes('video') === true ||
         ctx.quotedMsg?.documentWithCaptionMessage?.message?.documentMessage?.mimetype?.includes(
             'video'
-        ) != null
+        ) === true
     ctx.isQuotedSticker = ctx.quotedMsg?.stickerMessage != null
     ctx.isQuotedDocument =
         ctx.quotedMsg?.documentMessage != null ||
@@ -162,23 +162,29 @@ export const serializeMessage = async (
     ctx.isImage =
         msg.message?.imageMessage != null ||
         msg.message?.ephemeralMessage?.message?.imageMessage != null ||
-        msg.message?.documentMessage?.mimetype?.includes('image') != null ||
+        msg.message?.documentMessage?.mimetype?.includes('image') === true ||
+        msg.message?.ephemeralMessage?.message?.documentMessage?.mimetype?.includes(
+            'image'
+        ) === true ||
         msg.message?.documentWithCaptionMessage?.message?.documentMessage?.mimetype?.includes(
             'image'
-        ) != null ||
+        ) === true ||
         msg.message?.ephemeralMessage?.message?.documentWithCaptionMessage?.message?.documentMessage?.mimetype?.includes(
             'image'
-        ) != null
+        ) === true
     ctx.isVideo =
         msg.message?.videoMessage != null ||
         msg.message?.ephemeralMessage?.message?.videoMessage != null ||
-        msg.message?.documentMessage?.mimetype?.includes('video') != null ||
+        msg.message?.documentMessage?.mimetype?.includes('video') === true ||
+        msg.message?.ephemeralMessage?.message?.documentMessage?.mimetype?.includes(
+            'video'
+        ) === true ||
         msg.message?.documentWithCaptionMessage?.message?.documentMessage?.mimetype?.includes(
             'video'
-        ) != null ||
+        ) === true ||
         msg.message?.ephemeralMessage?.message?.documentWithCaptionMessage?.message?.documentMessage?.mimetype?.includes(
             'video'
-        ) != null
+        ) === true
     ctx.isMedia =
         ctx.isImage ||
         ctx.isVideo ||
