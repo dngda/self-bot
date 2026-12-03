@@ -1,7 +1,5 @@
 import { WAMessage, WASocket, proto } from 'baileys'
 import fs from 'node:fs'
-import lodash from 'lodash'
-import { removeBackgroundFromImageBase64 } from 'remove.bg'
 import sharp from 'sharp'
 import { Sticker, StickerTypes } from 'wa-sticker-formatter'
 import { actions } from '../handler.js'
@@ -15,6 +13,7 @@ import {
     getPushName,
     EmojiApi,
     apngToWebp,
+    removeBackground,
 } from '../lib/_index.js'
 import { menu } from '../menu.js'
 import { HandlerFunction, MessageContext } from '../types.js'
@@ -107,15 +106,7 @@ const removeBackgroundIfNeeded = async (
     isQuotedImage: boolean
 ): Promise<Buffer> => {
     if (arg.includes('-nobg') && (isImage || isQuotedImage)) {
-        const base64 = mediaData.toString('base64')
-        const res = await removeBackgroundFromImageBase64({
-            base64img: base64,
-            apiKey: lodash.sample(
-                process.env.REMOVEBG_APIKEY!.split(', ')
-            ) as string,
-            size: 'auto',
-        })
-        return Buffer.from(res.base64img, 'base64')
+        return await removeBackground(mediaData, { size: 'auto' })
     }
     return mediaData
 }
