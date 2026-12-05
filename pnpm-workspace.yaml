@@ -3,6 +3,7 @@ allowBuilds:
   '@ffprobe-installer/linux-x64': true
   '@parcel/watcher': true
   baileys: true
+  baileys-monorepo@https://codeload.github.com/whiskeysockets/baileys/tar.gz/67ddb767f7c9ee01b744bf43e32c2b1f8c2b44dc: true
   'baileys@git+https://github.com/whiskeysockets/baileys.git': true
   canvas: true
   es5-ext: true

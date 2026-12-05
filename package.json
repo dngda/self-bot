@@ -41,7 +41,7 @@
         "@types/sharp": "^0.31.1",
         "@types/sqlite3": "^3.1.11",
         "audio-decode": "^3.12.0",
-        "axios": "^1.21.1",
+        "axios": "^1.22.0",
         "baileys": "github:whiskeysockets/baileys",
         "canvas": "^2.11.2",
         "chalk": "4.1.2",
