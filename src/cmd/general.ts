@@ -245,7 +245,7 @@ Hapus: ${ctx.prefix}extm delete <nomor>`,
     menu.push({
         command: 'extm',
         hint: stringId.extManage.hint,
-        type: 'owner',
+        type: 'general',
     })
 
     Object.assign(actions, {
