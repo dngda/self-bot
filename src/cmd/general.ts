@@ -254,8 +254,6 @@ Hapus: ${ctx.prefix}extm delete <nomor>`,
 }
 
 const extManageHandler: HandlerFunction = async (_wa, _msg, ctx) => {
-    if (!ctx.fromMe) return undefined
-
     const [operation, ...args] = ctx.arg.trim().split(/\s+/)
     if (!operation) return ctx.reply(stringId.extManage.usage(ctx))
 
