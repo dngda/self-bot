@@ -194,7 +194,6 @@ const extCmd = () => {
     menu.push({
         command: 'ext',
         hint: stringId.ext.hint,
-        alias: 'extension',
         type: 'general',
     })
 
@@ -234,24 +233,23 @@ const extHandler: HandlerFunction = async (_wa, _msg, ctx) => {
 
 const extManageCmd = () => {
     stringId.extManage = {
-        hint: '🗂️ _Kelola data ekstensi RSA (owner)_',
+        hint: '🗂️ _Kelola data ekstensi RSA_',
         error: {},
         usage: (ctx: MessageContext) =>
-            `List: ${ctx.prefix}extmanage list
-Tambah: ${ctx.prefix}extmanage add <section> | <nama> | <nilai>
-Edit: ${ctx.prefix}extmanage edit <nomor> <section> | <nama> | <nilai>
-Hapus: ${ctx.prefix}extmanage delete <nomor>`,
+            `List: ${ctx.prefix}extm list
+Tambah: ${ctx.prefix}extm add <section> | <nama> | <nilai>
+Edit: ${ctx.prefix}extm edit <nomor> <section> | <nama> | <nilai>
+Hapus: ${ctx.prefix}extm delete <nomor>`,
     }
 
     menu.push({
-        command: 'extmanage',
+        command: 'extm',
         hint: stringId.extManage.hint,
-        alias: 'extm',
         type: 'owner',
     })
 
     Object.assign(actions, {
-        extmanage: extManageHandler,
+        extm: extManageHandler,
     })
 }
 
@@ -266,7 +264,9 @@ const extManageHandler: HandlerFunction = async (_wa, _msg, ctx) => {
         const list = rsaRepo
             .map(
                 (entry, index) =>
-                    `${index + 1}. [${entry.section}] ${entry.name}: ${entry.value}`
+                    `${index + 1}. [${entry.section}] ${entry.name}: ${
+                        entry.value
+                    }`
             )
             .join('\n')
         return ctx.reply(list)
@@ -283,6 +283,8 @@ const extManageHandler: HandlerFunction = async (_wa, _msg, ctx) => {
 
         rsaRepo.push({ section: fields[0], name: fields[1], value: fields[2] })
         saveRsaRepo()
+
+        ctx.reactSuccess()
         return ctx.reply('Data ekstensi berhasil ditambahkan.')
     }
 
@@ -297,15 +299,23 @@ const extManageHandler: HandlerFunction = async (_wa, _msg, ctx) => {
             return ctx.reply(`Data ${removed.name} berhasil dihapus.`)
         }
 
-        const payload = ctx.arg.slice(ctx.arg.indexOf(args[0]) + args[0].length).trim()
+        const payload = ctx.arg
+            .slice(ctx.arg.indexOf(args[0]) + args[0].length)
+            .trim()
         const fields = payload.split('|').map((field) => field.trim())
         if (fields.length !== 3 || fields.some((field) => !field))
             return ctx.reply(
                 `Format: ${ctx.prefix}extmanage edit <nomor> <section> | <nama> | <nilai>`
             )
 
-        rsaRepo[index] = { section: fields[0], name: fields[1], value: fields[2] }
+        rsaRepo[index] = {
+            section: fields[0],
+            name: fields[1],
+            value: fields[2],
+        }
         saveRsaRepo()
+
+        ctx.reactSuccess()
         return ctx.reply('Data ekstensi berhasil diperbarui.')
     }
 
