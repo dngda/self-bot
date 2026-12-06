@@ -2,6 +2,7 @@ allowBuilds:
   '@ffprobe-installer/darwin-arm64': true
   '@ffprobe-installer/linux-x64': true
   '@parcel/watcher': true
+  '@whiskeysockets/baileys': true
   baileys: true
   baileys-monorepo@https://codeload.github.com/whiskeysockets/baileys/tar.gz/67ddb767f7c9ee01b744bf43e32c2b1f8c2b44dc: true
   'baileys@git+https://github.com/whiskeysockets/baileys.git': true
@@ -14,3 +15,9 @@ allowBuilds:
   sqlite3: true
   unrs-resolver: true
   youtube-dl-exec: true
+minimumReleaseAgeExclude:
+  - '@whiskeysockets/baileys-core@0.6.0'
+  - '@whiskeysockets/baileys@7.1.0'
+  - libsignal@7.0.0
+  - protococktail@1.1029496320.1
+  - baileys@7.1.0
