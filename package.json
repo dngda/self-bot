@@ -4,6 +4,9 @@
     "description": "",
     "main": "index.ts",
     "type": "module",
+    "engines": {
+        "node": ">=22"
+    },
     "scripts": {
         "build": "tsc",
         "start": "tsx index.ts",

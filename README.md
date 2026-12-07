@@ -82,6 +82,9 @@ pnpm install
 pnpm exec playwright install chromium
 ```
 
+After changing Node.js versions, rebuild the native SQLite module with
+`pnpm rebuild better-sqlite3` before starting the bot.
+
 Setup your `.env` file:
 
 ```bash
