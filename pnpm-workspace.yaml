@@ -4,9 +4,9 @@ allowBuilds:
   '@parcel/watcher': true
   '@whiskeysockets/baileys': true
   baileys: true
+  better-sqlite3: true
   baileys-monorepo@https://codeload.github.com/whiskeysockets/baileys/tar.gz/67ddb767f7c9ee01b744bf43e32c2b1f8c2b44dc: true
   'baileys@git+https://github.com/whiskeysockets/baileys.git': true
-  canvas: true
   es5-ext: true
   esbuild: true
   onnxruntime-node: true
@@ -15,6 +15,10 @@ allowBuilds:
   sqlite3: true
   unrs-resolver: true
   youtube-dl-exec: true
+overrides:
+  'wa-sticker-formatter>sharp': 'catalog:'
+catalog:
+  sharp: ^0.32.6
 minimumReleaseAgeExclude:
   - '@whiskeysockets/baileys-core@0.6.0'
   - '@whiskeysockets/baileys@7.1.0'

@@ -61,7 +61,7 @@
 ## Prerequisite
 
 - Star this repository 🌟
-- **Node.js `v20+`** (recommended `v22+`) and **`pnpm`**
+- **Node.js `v22+`** and **`pnpm`**
 - **`ffmpeg`** installed globally (required for animated stickers, video splitting, audio conversion, and voice notes)
 - **Playwright Chromium** (`pnpm exec playwright install chromium`) for browser-based search screenshots
 - **`Python 3.11+`** (`python3 --version`) for the video downloader (`youtube-dl-exec` runs the bundled `yt-dlp`, which requires it). After upgrading Python, run `pnpm rebuild youtube-dl-exec` to refresh `yt-dlp`
@@ -135,6 +135,8 @@ After running it, scan the QR code shown in the terminal to link your WhatsApp a
 
 On startup, the bot fetches the latest WhatsApp Web version (falling back to the version bundled with Baileys if the fetch fails), initializes Playwright, restores scheduled reminders, and starts the exposed HTTP API on port `3333`.
 
+The local SQLite adapter bridges Sequelize 6 to `better-sqlite3`. Database operations run synchronously on the Node.js event loop; Sequelize does not yet provide an official `better-sqlite3` dialect.
+
 ### Exposed HTTP API
 
 An authenticated [Hono](https://hono.dev/) server runs on `http://localhost:3333` for sending WhatsApp messages programmatically (authenticate with `Authorization: Bearer <EXPOSED_API_KEY>` or `x-api-key: <EXPOSED_API_KEY>`):
@@ -148,7 +150,7 @@ An authenticated [Hono](https://hono.dev/) server runs on `http://localhost:3333
 - **Sticker Creator** (`sticker` / `s`) using [WA-Sticker-Formatter](https://github.com/AlenVelocity/wa-sticker-formatter) — supports images, videos (auto-compressed ≤ 1 MB), APNG, media URLs, rounded (`-r`), cropped (`-c`), custom `packname|author`, and **local AI background removal** (`-nobg`) powered by `onnxruntime-node` (`briaai/RMBG-1.4`, with automatic hole-filling for outlined white cartoons/stickers)
 - **Auto-Sticker** per chat (`con autosticker this`) and **Sticker Commands** (`scmd` / `dscmd`)
 - **Text to Sticker** (`make` / `makec`), **Emoji Kitchen** (`combine` / `c`), **Quotly** message bubble stickers (`quotly` / `qc` / `qcf`), and **Sticker to Image/Video** (`toimg` / `tomedia`)
-- **Meme Caption** rendered locally with `canvas` (`memefy` / `sm`)
+- **Meme Caption** rendered locally with `@napi-rs/canvas` (`memefy` / `sm`)
 - **Image Tools** — flip/flop (`flip` / `flop`), AI HD upscale & enhance (`hd`), and watermark removal (`removewm` / `rwm` / `rwmhd`)
 
 ### Media & Downloader
@@ -159,7 +161,7 @@ An authenticated [Hono](https://hono.dev/) server runs on `http://localhost:3333
 - **View-Once Media** recovery (`onev` / `1v`, or auto-forward via `con oneview`)
 
 ### Tools & Productivity
-- **Notes Database** backed by SQLite + [Sequelize](https://sequelize.org/) (`notes` / `addnote` / `editnote` / `delnote`)
+- **Notes Database** backed by SQLite + [Sequelize](https://sequelize.org/) using `better-sqlite3` via a local compatibility adapter (`notes` / `addnote` / `editnote` / `delnote`)
 - **Scheduled Reminders** using cron jobs (`reminders` / `remind` / `updatereminder` / `delreminder` / `delallreminders`)
 - **Interactive Checklist & Sorter** (`list` / `cl`, `sort`)
 - **Google Text-to-Speech** voice notes (`say` / `tts`)

@@ -8,7 +8,9 @@ package-lock.json
 
 data
 build
-test
+test/*
+!test/database.test.ts
+!test/canvas.test.ts
 
 yarn.lock
 pnpm-lock.yaml

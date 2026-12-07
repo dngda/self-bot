@@ -2,7 +2,7 @@ import {
     createCanvas,
     loadImage,
     type CanvasRenderingContext2D,
-} from 'canvas'
+} from '@napi-rs/canvas'
 
 export async function createMeme(
     top: string,
@@ -138,7 +138,7 @@ export const textToPicture = async (
                 ctx.fillText(data, 256, posisiY + i * lineHeight, 500)
             })
 
-            resolve(canvas.toBuffer())
+            resolve(canvas.toBuffer('image/png'))
         } catch (err) {
             reject(err)
         }
