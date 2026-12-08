@@ -28,14 +28,19 @@ export type RemoveBgSize =
 
 export type RemoveBgFormat = 'auto' | 'png' | 'jpg' | 'webp'
 
-export type RemoveBgMode = 'ai' | 'flood'
+export type RemoveBgMode = 'auto' | 'ai' | 'flood'
 
 export type RemoveBgFillHoles = 'auto' | boolean
 
 export interface RemoveBgOptions {
     /** Accepted for drop-in compatibility with remove.bg; not required locally. */
     apiKey?: string
-    /** Removal mode: 'ai' (ONNX RMBG-1.4, default) or 'flood' (outer solid color flood-fill). */
+    /**
+     * Removal mode:
+     * - 'auto' (default): ONNX RMBG-1.4 with automatic hole-filling and solid-background flood-fill fallback if the AI mask is noisy.
+     * - 'ai': always use ONNX RMBG-1.4.
+     * - 'flood': outer solid color flood-fill only.
+     */
     mode?: RemoveBgMode
     /**
      * Fill enclosed transparent holes inside closed foreground outlines (e.g. white cartoon characters).
@@ -346,12 +351,28 @@ function applyHoleFillIfNeeded(
     return filled
 }
 
-function buildOuterFloodMask(
+function getMaskUncertaintyRatio(mask: Uint8Array): number {
+    let uncertain = 0
+    for (let i = 0; i < mask.length; i++) {
+        const val = mask[i]
+        if (val >= 38 && val <= 217) {
+            uncertain++
+        }
+    }
+    return uncertain / Math.max(1, mask.length)
+}
+
+function getBorderColorStats(
     rgb: Buffer,
     width: number,
-    height: number,
-    tolerance: number = 32
-): Buffer {
+    height: number
+): {
+    borderIndices: number[]
+    bgR: number
+    bgG: number
+    bgB: number
+    uniformRatio: number
+} {
     const borderIndices: number[] = []
     for (let x = 0; x < width; x++) {
         borderIndices.push(x)
@@ -378,6 +399,90 @@ function buildOuterFloodMask(
     const bgR = rs[mid]
     const bgG = gs[mid]
     const bgB = bs[mid]
+
+    let matching = 0
+    for (const idx of borderIndices) {
+        const o = idx * 3
+        const dr = rgb[o] - bgR
+        const dg = rgb[o + 1] - bgG
+        const db = rgb[o + 2] - bgB
+        if (Math.sqrt(dr * dr + dg * dg + db * db) <= 25) {
+            matching++
+        }
+    }
+
+    return {
+        borderIndices,
+        bgR,
+        bgG,
+        bgB,
+        uniformRatio: matching / Math.max(1, borderIndices.length),
+    }
+}
+
+function removeTinySpecks(
+    alpha: Buffer,
+    width: number,
+    height: number,
+    maxSpeckPixels: number = 16
+): void {
+    const total = width * height
+    const seen = new Uint8Array(total)
+    const queue = new Int32Array(total)
+
+    for (let start = 0; start < total; start++) {
+        if (seen[start] || alpha[start] === 0) continue
+
+        let head = 0
+        let tail = 0
+        seen[start] = 1
+        queue[tail++] = start
+
+        while (head < tail) {
+            const idx = queue[head++]
+            const x = idx % width
+            const y = (idx - x) / width
+            if (x > 0 && !seen[idx - 1] && alpha[idx - 1] > 0) {
+                seen[idx - 1] = 1
+                queue[tail++] = idx - 1
+            }
+            if (x + 1 < width && !seen[idx + 1] && alpha[idx + 1] > 0) {
+                seen[idx + 1] = 1
+                queue[tail++] = idx + 1
+            }
+            if (y > 0 && !seen[idx - width] && alpha[idx - width] > 0) {
+                seen[idx - width] = 1
+                queue[tail++] = idx - width
+            }
+            if (
+                y + 1 < height &&
+                !seen[idx + width] &&
+                alpha[idx + width] > 0
+            ) {
+                seen[idx + width] = 1
+                queue[tail++] = idx + width
+            }
+        }
+
+        if (tail <= maxSpeckPixels) {
+            for (let i = 0; i < tail; i++) {
+                alpha[queue[i]] = 0
+            }
+        }
+    }
+}
+
+function buildOuterFloodMask(
+    rgb: Buffer,
+    width: number,
+    height: number,
+    tolerance: number = 32
+): Buffer {
+    const { borderIndices, bgR, bgG, bgB } = getBorderColorStats(
+        rgb,
+        width,
+        height
+    )
 
     const colorDist = (idx: number) => {
         const o = idx * 3
@@ -435,12 +540,16 @@ function buildOuterFloodMask(
             if (dist < maxTol) {
                 alpha[i] = Math.max(
                     0,
-                    Math.min(255, Math.round(((dist - tolerance) / feather) * 255))
+                    Math.min(
+                        255,
+                        Math.round(((dist - tolerance) / feather) * 255)
+                    )
                 )
             }
         }
     }
 
+    removeTinySpecks(alpha, width, height)
     return alpha
 }
 
@@ -545,8 +654,9 @@ export async function removeBackgroundFromImageBuffer(
         .toBuffer({ resolveWithObject: true })
 
     let resizedMask: Buffer
+    const mode = options.mode ?? 'auto'
 
-    if (options.mode === 'flood') {
+    if (mode === 'flood') {
         resizedMask = buildOuterFloodMask(
             origRgb,
             origInfo.width,
@@ -581,27 +691,43 @@ export async function removeBackgroundFromImageBuffer(
         const maskHeight = outputTensor.dims[outputTensor.dims.length - 2]
         const maskWidth = outputTensor.dims[outputTensor.dims.length - 1]
         const rawMaskUint8 = normalizeMaskToUint8(maskData)
-        const maskUint8 = applyHoleFillIfNeeded(
-            rawMaskUint8,
-            maskWidth,
-            maskHeight,
-            options.fillHoles ?? 'auto'
-        )
 
-        resizedMask = await sharp(
-            Buffer.from(
-                maskUint8.buffer,
-                maskUint8.byteOffset,
-                maskUint8.byteLength
-            ),
-            {
-                raw: { width: maskWidth, height: maskHeight, channels: 1 },
-            }
-        )
-            .resize(origInfo.width, origInfo.height, { fit: 'fill' })
-            .extractChannel(0)
-            .raw()
-            .toBuffer()
+        const shouldFallbackToFlood =
+            mode === 'auto' &&
+            getMaskUncertaintyRatio(rawMaskUint8) >= 0.15 &&
+            getBorderColorStats(origRgb, origInfo.width, origInfo.height)
+                .uniformRatio >= 0.85
+
+        if (shouldFallbackToFlood) {
+            resizedMask = buildOuterFloodMask(
+                origRgb,
+                origInfo.width,
+                origInfo.height,
+                options.tolerance ?? 32
+            )
+        } else {
+            const maskUint8 = applyHoleFillIfNeeded(
+                rawMaskUint8,
+                maskWidth,
+                maskHeight,
+                options.fillHoles ?? 'auto'
+            )
+
+            resizedMask = await sharp(
+                Buffer.from(
+                    maskUint8.buffer,
+                    maskUint8.byteOffset,
+                    maskUint8.byteLength
+                ),
+                {
+                    raw: { width: maskWidth, height: maskHeight, channels: 1 },
+                }
+            )
+                .resize(origInfo.width, origInfo.height, { fit: 'fill' })
+                .extractChannel(0)
+                .raw()
+                .toBuffer()
+        }
     }
 
     const formatted = await formatOutput(
