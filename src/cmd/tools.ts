@@ -21,7 +21,9 @@ import {
     getAllReminders,
     getRemindersList,
     ReminderAttributes,
+    updateReminder,
 } from '../lib/reminder.js'
+import { parseReminderInput } from '../lib/reminderParser.js'
 
 export type ListItem = {
     text: string
@@ -476,12 +478,15 @@ const reminderCmd = () => {
         hint: '⏰ _Set a reminder message using cronjob_',
         error: {
             invalidFormat: () =>
-                '‼️ Format salah! Gunakan salah satu:\n' +
+                '‼️ Format salah! Gunakan format bebas atau terstruktur, contoh:\n' +
+                '• tiap hari kerja, <pesan>\n' +
+                '• 10 des 2026 jam 10:00 <pesan>\n' +
+                '• besok jam 10, <pesan>\n' +
+                '• 30 menit lagi, <pesan>\n' +
                 '• <YYYY-MM-DD> <HH:MM> <pesan>\n' +
-                '• <HH:MM> <pesan> (untuk hari ini)\n' +
-                '• every <daily|weekly|monthly> <HH:MM> <pesan>\n' +
-                '• every <senin,rabu,jumat> <HH:MM> <pesan>\n' +
-                'Contoh: 2025-12-31 14:30 Meeting penting!',
+                '• <HH:MM> <pesan>\n' +
+                '• every <daily|weekly|monthly|senin,rabu> <HH:MM> <pesan>\n' +
+                '💡 Bisa juga reply/quote pesan teks, lalu kirim jadwalnya saja (misal: tiap hari kerja jam 5)',
             pastDate: () => '‼️ Tanggal/waktu sudah lewat!',
             noReminders: () => '‼️ Tidak ada reminder yang aktif!',
             invalidDays: () =>
@@ -491,10 +496,14 @@ const reminderCmd = () => {
         },
         usage: (
             ctx: MessageContext
-        ) => `⏰ ➡️ ${ctx.prefix}remind <YYYY-MM-DD> <HH:MM> <pesan>
+        ) => `⏰ ➡️ ${ctx.prefix}remind tiap hari kerja, <pesan>
+⏰ ➡️ ${ctx.prefix}remind 10 des 2026 jam 10:00 <pesan>
+⏰ ➡️ ${ctx.prefix}remind besok jam 10, <pesan>
+⏰ ➡️ ${ctx.prefix}remind 30 menit lagi, <pesan>
+⏰ ➡️ ${ctx.prefix}remind <YYYY-MM-DD> <HH:MM> <pesan>
 ⏰ ➡️ ${ctx.prefix}remind <HH:MM> <pesan>
-⏰ ➡️ ${ctx.prefix}remind every <daily|weekly|monthly> <HH:MM> <pesan>
-⏰ ➡️ ${ctx.prefix}remind every <senin,rabu,jumat> <HH:MM> <pesan>
+⏰ ➡️ ${ctx.prefix}remind every <daily|weekly|monthly|senin,rabu> <HH:MM> <pesan>
+⏰ ➡️ Reply/quote pesan teks lalu kirim ${ctx.prefix}remind <jadwal>
 ⏰ ➡️ ${ctx.prefix}reminders
 ⏰ ➡️ ${ctx.prefix}delreminder <id>
 ⏰ ➡️ ${ctx.prefix}delallreminders
@@ -513,35 +522,6 @@ const reminderCmd = () => {
     })
 }
 
-// Helper: Parse day names to day numbers
-const parseDayNames = (daysStr: string): number[] | null => {
-    // prettier-ignore
-    const dayMap: { [key: string]: number } = {
-        'minggu': 0, 'sunday': 0, 'min': 0,
-        'senin': 1, 'monday': 1, 'sen': 1,
-        'selasa': 2, 'tuesday': 2, 'sel': 2,
-        'rabu': 3, 'wednesday': 3, 'rab': 3,
-        'kamis': 4, 'thursday': 4, 'kam': 4,
-        'jumat': 5, 'friday': 5, 'jum': 5,
-        'sabtu': 6, 'saturday': 6, 'sab': 6,
-    }
-
-    const days = daysStr
-        .toLowerCase()
-        .split(',')
-        .map((d) => d.trim())
-    const dayNumbers: number[] = []
-
-    for (const day of days) {
-        if (dayMap[day] === undefined) {
-            return null
-        }
-        dayNumbers.push(dayMap[day])
-    }
-
-    return [...new Set(dayNumbers)].sort((a, b) => a - b)
-}
-
 // Helper: Format date for display
 const formatReminderDate = (date: Date): string => {
     return date.toLocaleString('id-ID', {
@@ -553,12 +533,21 @@ const formatReminderDate = (date: Date): string => {
 // Helper: Format repeat info for display
 const formatRepeatInfo = (
     repeatType: string,
-    repeatDays: number[] | null | string
+    repeatDays: number[] | null | string,
+    repeatInterval: number = 1
 ): string => {
     if (repeatType === 'custom_days' && repeatDays) {
         // Handle case where repeatDays might be a JSON string from SQLite
-        const daysArray =
+        const daysArray: number[] =
             typeof repeatDays === 'string' ? JSON.parse(repeatDays) : repeatDays
+
+        const sorted = [...daysArray].sort((a, b) => a - b)
+        if (sorted.join(',') === '1,2,3,4,5') {
+            return ' (setiap hari kerja)'
+        }
+        if (sorted.join(',') === '0,6') {
+            return ' (setiap akhir pekan)'
+        }
 
         const dayNames = [
             'Minggu',
@@ -569,141 +558,37 @@ const formatRepeatInfo = (
             'Jumat',
             'Sabtu',
         ]
-        const daysList = daysArray.map((d: number) => dayNames[d]).join(', ')
+        const daysList = sorted.map((d: number) => dayNames[d]).join(', ')
         return ` (setiap ${daysList})`
     } else if (repeatType !== 'none') {
+        if (repeatInterval > 1) {
+            const unitMap: Record<string, string> = {
+                daily: 'hari',
+                weekly: 'minggu',
+                monthly: 'bulan',
+            }
+            const unit = unitMap[repeatType] ?? repeatType
+            return ` (setiap ${repeatInterval} ${unit})`
+        }
         return ` (${repeatType})`
     }
     return ''
 }
 
-// Helper: Parse time string to hours and minutes
-const parseTime = (time: string): [number, number] => {
-    return time.split(/[:.]/).map(Number) as [number, number]
-}
-
-// Helper: Calculate next run date for custom days
-const calculateNextCustomDay = (baseDate: Date, repeatDays: number[]): Date => {
-    const nextRun = new Date(baseDate)
-
-    // If time already passed today, start from tomorrow
-    if (nextRun <= new Date()) {
-        nextRun.setDate(nextRun.getDate() + 1)
-    }
-
-    // Find next day that matches repeatDays
-    let found = false
-    let attempts = 0
-    while (!found && attempts < 7) {
-        const dayOfWeek = nextRun.getDay()
-        if (repeatDays.includes(dayOfWeek)) {
-            found = true
-        } else {
-            nextRun.setDate(nextRun.getDate() + 1)
-            attempts++
-        }
-    }
-
-    return nextRun
-}
-
-// Helper: Parse recurring reminder (every ...)
-const parseRecurringReminder = (
-    args: string[]
-): {
-    nextRunAt: Date
-    repeatType: 'daily' | 'weekly' | 'monthly' | 'custom_days'
-    repeatDays: number[] | null
-    message: string
-} | null => {
-    const type = args[1]?.toLowerCase()
-    if (!type) return null
-
-    // Check if it's custom days
-    const parsedDays = parseDayNames(type)
-    let repeatType: 'daily' | 'weekly' | 'monthly' | 'custom_days'
-    let repeatDays: number[] | null = null
-
-    if (parsedDays !== null) {
-        repeatType = 'custom_days'
-        repeatDays = parsedDays
-    } else if (['daily', 'weekly', 'monthly'].includes(type)) {
-        repeatType = type as 'daily' | 'weekly' | 'monthly'
-    } else {
-        return null
-    }
-
-    const time = args[2]
-    if (!time || !/^\d{2}[:.]\d{2}$/.test(time)) return null
-
-    const message = args.slice(3).join(' ')
-    if (!message) return null
-
-    const [hours, minutes] = parseTime(time)
-    let nextRunAt = new Date()
-    nextRunAt.setHours(hours, minutes, 0, 0)
-
-    if (repeatType === 'custom_days' && repeatDays && repeatDays.length > 0) {
-        nextRunAt = calculateNextCustomDay(nextRunAt, repeatDays)
-    } else if (nextRunAt <= new Date()) {
-        // For daily/weekly/monthly, if time already passed today, set to tomorrow
-        nextRunAt.setDate(nextRunAt.getDate() + 1)
-    }
-
-    return { nextRunAt, repeatType, repeatDays, message }
-}
-
-// Helper: Parse time-only reminder (HH:MM)
-const parseTimeOnlyReminder = (
-    args: string[]
-): { nextRunAt: Date; message: string } | null => {
-    const time = args[0]
-    if (!/^\d{2}[:.]\d{2}$/.test(time)) return null
-
-    const message = args.slice(1).join(' ')
-    if (!message) return null
-
-    const [hours, minutes] = parseTime(time)
-    const nextRunAt = new Date()
-    nextRunAt.setHours(hours, minutes, 0, 0)
-
-    // If time already passed today, set to tomorrow
-    if (nextRunAt <= new Date()) {
-        nextRunAt.setDate(nextRunAt.getDate() + 1)
-    }
-
-    return { nextRunAt, message }
-}
-
-// Helper: Parse date-time reminder (YYYY-MM-DD HH:MM)
-const parseDateTimeReminder = (
-    args: string[]
-): { nextRunAt: Date; message: string } | null => {
-    const date = args[0]
-    const time = args[1]
-
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return null
-    if (!time || !/^\d{2}[:.]\d{2}$/.test(time)) return null
-
-    const message = args.slice(2).join(' ')
-    if (!message) return null
-
-    const [year, month, day] = date.split('-').map(Number)
-    const [hours, minutes] = parseTime(time)
-
-    const nextRunAt = new Date(year, month - 1, day, hours, minutes, 0, 0)
-
-    // Check if date is in the past
-    if (nextRunAt <= new Date()) return null
-
-    return { nextRunAt, message }
+// Helper: Extract text content from quoted text message only
+const getQuotedTextMessage = (ctx: MessageContext): string => {
+    return (
+        ctx.quotedMsg?.conversation ||
+        ctx.quotedMsg?.extendedTextMessage?.text ||
+        ''
+    ).trim()
 }
 
 // Handle: Update reminder (owner only)
 const handleUpdateReminder = async (
     ctx: MessageContext
 ): Promise<WAMessage | undefined> => {
-    const { from, args, reply } = ctx
+    const { from, arg, reply } = ctx
 
     // Check if user is owner
     const isOwner =
@@ -713,58 +598,33 @@ const handleUpdateReminder = async (
         return reply(stringId.reminder.error.ownerOnly())
     }
 
-    // Parse ID
-    const id = Number.parseInt(args[0])
-    if (Number.isNaN(id)) {
+    // Parse ID and remaining reminder expression
+    const match = arg.trim().match(/^(\d+)\s+([\s\S]+)$/)
+    if (!match) {
         return reply(stringId.reminder.usage(ctx))
     }
 
-    // Remove ID from args for parsing
-    const reminderArgs = args.slice(1)
+    const id = Number.parseInt(match[1], 10)
+    const quotedText = getQuotedTextMessage(ctx)
+    const parsed = parseReminderInput(match[2], new Date(), quotedText)
+    if (!parsed.ok) {
+        return reply(
+            parsed.error === 'past_date'
+                ? stringId.reminder.error.pastDate()
+                : stringId.reminder.error.invalidFormat()
+        )
+    }
 
-    let nextRunAt: Date
-    let repeatType: 'none' | 'daily' | 'weekly' | 'monthly' | 'custom_days' =
-        'none'
-    let repeatDays: number[] | null = null
-    let message: string
-
-    // Parse recurring reminder
-    if (reminderArgs[0]?.toLowerCase() === 'every') {
-        const parsed = parseRecurringReminder(reminderArgs)
-        if (!parsed) {
-            return reply(stringId.reminder.error.invalidFormat())
-        }
-        ;({ nextRunAt, repeatType, repeatDays, message } = parsed)
-    }
-    // Parse time-only reminder
-    else if (/^\d{2}[:.]\d{2}$/.test(reminderArgs[0])) {
-        const parsed = parseTimeOnlyReminder(reminderArgs)
-        if (!parsed) {
-            return reply(stringId.reminder.error.invalidFormat())
-        }
-        ;({ nextRunAt, message } = parsed)
-    }
-    // Parse date-time reminder
-    else if (/^\d{4}-\d{2}-\d{2}$/.test(reminderArgs[0])) {
-        const parsed = parseDateTimeReminder(reminderArgs)
-        if (!parsed) {
-            return reply(stringId.reminder.error.pastDate())
-        }
-        ;({ nextRunAt, message } = parsed)
-    }
-    // Invalid format
-    else {
-        return reply(stringId.reminder.error.invalidFormat())
-    }
+    const { nextRunAt, repeatType, repeatInterval, repeatDays, message } =
+        parsed.data
 
     // Update reminder
-    const { updateReminder } = await import('../lib/reminder.js')
     const success = await updateReminder(
         id,
         message,
         nextRunAt,
         repeatType,
-        1,
+        repeatInterval,
         repeatDays
     )
 
@@ -774,7 +634,7 @@ const handleUpdateReminder = async (
 
     // Format response
     const formattedDate = formatReminderDate(nextRunAt)
-    const repeatInfo = formatRepeatInfo(repeatType, repeatDays)
+    const repeatInfo = formatRepeatInfo(repeatType, repeatDays, repeatInterval)
 
     return reply(
         `✅ Reminder updated\n` +
@@ -788,42 +648,20 @@ const handleUpdateReminder = async (
 const handleCreateReminder = async (
     ctx: MessageContext
 ): Promise<WAMessage | undefined> => {
-    const { from, args, reply } = ctx
+    const { from, arg, reply } = ctx
 
-    let nextRunAt: Date
-    let repeatType: 'none' | 'daily' | 'weekly' | 'monthly' | 'custom_days' =
-        'none'
-    let repeatDays: number[] | null = null
-    let message: string
+    const quotedText = getQuotedTextMessage(ctx)
+    const parsed = parseReminderInput(arg, new Date(), quotedText)
+    if (!parsed.ok) {
+        return reply(
+            parsed.error === 'past_date'
+                ? stringId.reminder.error.pastDate()
+                : stringId.reminder.error.invalidFormat()
+        )
+    }
 
-    // Parse recurring reminder
-    if (args[0].toLowerCase() === 'every') {
-        const parsed = parseRecurringReminder(args)
-        if (!parsed) {
-            return reply(stringId.reminder.error.invalidFormat())
-        }
-        ;({ nextRunAt, repeatType, repeatDays, message } = parsed)
-    }
-    // Parse time-only reminder
-    else if (/^\d{2}[:.]\d{2}$/.test(args[0])) {
-        const parsed = parseTimeOnlyReminder(args)
-        if (!parsed) {
-            return reply(stringId.reminder.error.invalidFormat())
-        }
-        ;({ nextRunAt, message } = parsed)
-    }
-    // Parse date-time reminder
-    else if (/^\d{4}-\d{2}-\d{2}$/.test(args[0])) {
-        const parsed = parseDateTimeReminder(args)
-        if (!parsed) {
-            return reply(stringId.reminder.error.pastDate())
-        }
-        ;({ nextRunAt, message } = parsed)
-    }
-    // Invalid format
-    else {
-        return reply(stringId.reminder.error.invalidFormat())
-    }
+    const { nextRunAt, repeatType, repeatInterval, repeatDays, message } =
+        parsed.data
 
     // Create reminder
     const reminder = await addReminder(
@@ -831,7 +669,7 @@ const handleCreateReminder = async (
         message,
         nextRunAt,
         repeatType,
-        1,
+        repeatInterval,
         repeatDays
     )
 
@@ -841,7 +679,7 @@ const handleCreateReminder = async (
 
     // Format response
     const formattedDate = formatReminderDate(nextRunAt)
-    const repeatInfo = formatRepeatInfo(repeatType, repeatDays)
+    const repeatInfo = formatRepeatInfo(repeatType, repeatDays, repeatInterval)
 
     return reply(
         `✅ Reminder set\n` +
@@ -859,7 +697,11 @@ const formatReminderEntry = async (
     mentions: string[]
 ): Promise<string> => {
     const formattedDate = formatReminderDate(new Date(r.nextRunAt))
-    const repeatInfo = formatRepeatInfo(r.repeatType, r.repeatDays)
+    const repeatInfo = formatRepeatInfo(
+        r.repeatType,
+        r.repeatDays,
+        r.repeatInterval
+    )
 
     let entry = `*[ID ${r.id}]${repeatInfo}*\n`
     entry += `📅 ${formattedDate}\n`
