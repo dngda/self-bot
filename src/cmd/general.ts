@@ -16,7 +16,6 @@ export default function registerGeneralCommands() {
 }
 
 type RsaEntry = {
-    section: string
     name: string
     value: string
 }
@@ -187,7 +186,7 @@ const extCmd = () => {
         },
         usage: (ctx: MessageContext) =>
             `📞 Cari ekstensi dengan cara ➡️ ${ctx.prefix}${ctx.cmd} <kata kunci>
-⚠️ Bisa cari berdasarkan nama, ext, atau bagian nama section
+⚠️ Bisa cari berdasarkan nama atau nomor ext
 ⚠️ Contoh: ${ctx.prefix}${ctx.cmd} farmasi`,
     }
 
@@ -213,9 +212,7 @@ const extHandler: HandlerFunction = async (_wa, _msg, ctx) => {
     const matches = rsaRepo
         .map((entry, index) => ({ entry, index: index + 1 }))
         .filter(({ entry }) => {
-            const searchable = [entry.section, entry.name, entry.value]
-                .join(' ')
-                .toLowerCase()
+            const searchable = [entry.name, entry.value].join(' ').toLowerCase()
             return queryTokens.every((token) => searchable.includes(token))
         })
 
@@ -225,7 +222,7 @@ const extHandler: HandlerFunction = async (_wa, _msg, ctx) => {
 
     let message = `Query: ${ctx.arg}\n`
     for (const { entry, index } of matches)
-        message += `- ${index}. ${entry.section}: ${entry.name} : ${entry.value}\n`
+        message += `- ${index}. ${entry.name}: ${entry.value}\n`
 
     await ctx.reactSuccess()
     return ctx.reply(message)
@@ -237,9 +234,10 @@ const extManageCmd = () => {
         error: {},
         usage: (ctx: MessageContext) =>
             `List: ${ctx.prefix}extm list
-Tambah: ${ctx.prefix}extm add <section> | <nama> | <nilai>
-Edit: ${ctx.prefix}extm edit <nomor> <section> | <nama> | <nilai>
-Hapus: ${ctx.prefix}extm delete <nomor>`,
+Tambah: ${ctx.prefix}extm add <nama> | <nilai>
+Edit: ${ctx.prefix}extm edit <nomor> <nama> | <nilai>
+Hapus: ${ctx.prefix}extm delete <nomor>
+(Pemisah "|" bisa diganti "ext" atau "ext.")`,
     }
 
     menu.push({
@@ -253,33 +251,39 @@ Hapus: ${ctx.prefix}extm delete <nomor>`,
     })
 }
 
+const parseExtPayload = (payload: string): RsaEntry | null => {
+    const fields = payload.includes('|')
+        ? payload.split('|').map((field) => field.trim())
+        : payload.split(/\s+ext(?:\.\s*|\s+)/i).map((field) => field.trim())
+
+    if (fields.length !== 2 || fields.some((field) => !field)) return null
+    return { name: fields[0], value: fields[1] }
+}
+
 const extManageHandler: HandlerFunction = async (_wa, _msg, ctx) => {
-    const [operation, ...args] = ctx.arg.trim().split(/\s+/)
+    const trimmedArg = ctx.arg.trim()
+    const [operation, ...args] = trimmedArg.split(/\s+/)
     if (!operation) return ctx.reply(stringId.extManage.usage(ctx))
 
     if (operation === 'list') {
         if (rsaRepo.length === 0) return ctx.reply('Data ekstensi kosong.')
         const list = rsaRepo
             .map(
-                (entry, index) =>
-                    `${index + 1}. [${entry.section}] ${entry.name}: ${
-                        entry.value
-                    }`
+                (entry, index) => `${index + 1}. ${entry.name}: ${entry.value}`
             )
             .join('\n')
         return ctx.reply(list)
     }
 
     if (operation === 'add') {
-        const separator = ctx.arg.indexOf(' ')
-        const payload = separator < 0 ? '' : ctx.arg.slice(separator + 1).trim()
-        const fields = payload.split('|').map((field) => field.trim())
-        if (fields.length !== 3 || fields.some((field) => !field))
+        const payload = trimmedArg.replace(/^\S+\s*/, '')
+        const parsed = parseExtPayload(payload)
+        if (!parsed)
             return ctx.reply(
-                `Format: ${ctx.prefix}extmanage add <section> | <nama> | <nilai>`
+                `Format: ${ctx.prefix}extm add <nama> | <nilai> (atau pakai "ext" / "ext.")`
             )
 
-        rsaRepo.push({ section: fields[0], name: fields[1], value: fields[2] })
+        rsaRepo.push(parsed)
         saveRsaRepo()
 
         ctx.reactSuccess()
@@ -289,7 +293,9 @@ const extManageHandler: HandlerFunction = async (_wa, _msg, ctx) => {
     if (operation === 'edit' || operation === 'delete') {
         const index = Number(args[0]) - 1
         if (!Number.isInteger(index) || index < 0 || index >= rsaRepo.length)
-            return ctx.reply('Nomor data tidak valid. Gunakan extmanage list.')
+            return ctx.reply(
+                `Nomor data tidak valid. Gunakan ${ctx.prefix}extm list.`
+            )
 
         if (operation === 'delete') {
             const [removed] = rsaRepo.splice(index, 1)
@@ -297,20 +303,14 @@ const extManageHandler: HandlerFunction = async (_wa, _msg, ctx) => {
             return ctx.reply(`Data ${removed.name} berhasil dihapus.`)
         }
 
-        const payload = ctx.arg
-            .slice(ctx.arg.indexOf(args[0]) + args[0].length)
-            .trim()
-        const fields = payload.split('|').map((field) => field.trim())
-        if (fields.length !== 3 || fields.some((field) => !field))
+        const payload = trimmedArg.replace(/^\S+\s+\S+\s*/, '')
+        const parsed = parseExtPayload(payload)
+        if (!parsed)
             return ctx.reply(
-                `Format: ${ctx.prefix}extmanage edit <nomor> <section> | <nama> | <nilai>`
+                `Format: ${ctx.prefix}extm edit <nomor> <nama> | <nilai> (atau pakai "ext" / "ext.")`
             )
 
-        rsaRepo[index] = {
-            section: fields[0],
-            name: fields[1],
-            value: fields[2],
-        }
+        rsaRepo[index] = parsed
         saveRsaRepo()
 
         ctx.reactSuccess()
